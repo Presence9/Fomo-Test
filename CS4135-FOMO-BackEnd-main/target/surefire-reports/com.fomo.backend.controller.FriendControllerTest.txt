@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.fomo.backend.controller.FriendControllerTest
--------------------------------------------------------------------------------
-Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.49 s -- in com.fomo.backend.controller.FriendControllerTest
