@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -36,14 +37,18 @@ public class FriendService {
             throw new BadRequestException("Cannot send friend request to yourself");
         }
         if (blockRepository.existsBlockBetween(sender, receiver)) {
-            throw new ForbiddenException("Cannot send friend request to a blocked user");
-        }
-        if (friendRequestRepository.existsBySenderAndReceiver(sender, receiver)) {
-            throw new BadRequestException("Friend request already sent");
+            throw new ForbiddenException(
+                    "Cannot send a friend request while there is a block between you and this user. Unblock on both sides if you both blocked each other.");
         }
         if (friendshipRepository.existsByUsers(sender, receiver)) {
             throw new BadRequestException("Already friends");
         }
+        Optional<FriendRequest> existingRow = friendRequestRepository.findBySenderAndReceiver(sender, receiver);
+        if (existingRow.isPresent() && existingRow.get().getStatus() == FriendRequest.Status.PENDING) {
+            throw new BadRequestException("Friend request already sent");
+        }
+        // Bulk delete + flush so the new insert cannot hit the unique (sender_id, receiver_id) constraint
+        friendRequestRepository.deleteFromSenderToReceiver(sender.getId(), receiver.getId());
 
         FriendRequest request = FriendRequest.builder().sender(sender).receiver(receiver).build();
         friendRequestRepository.save(request);

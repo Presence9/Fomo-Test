@@ -6,6 +6,7 @@ import com.fomo.backend.entity.User;
 import com.fomo.backend.exception.BadRequestException;
 import com.fomo.backend.exception.ResourceNotFoundException;
 import com.fomo.backend.repository.BlockRepository;
+import com.fomo.backend.repository.FriendRequestRepository;
 import com.fomo.backend.repository.FriendshipRepository;
 import com.fomo.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ public class BlockService {
     private final BlockRepository blockRepository;
     private final UserRepository userRepository;
     private final FriendshipRepository friendshipRepository;
+    private final FriendRequestRepository friendRequestRepository;
 
     @Transactional
     public void blockUser(String email, UUID targetUserId) {
@@ -41,6 +43,8 @@ public class BlockService {
         friendshipRepository.findByUsers(blocker, blocked)
                 .ifPresent(friendshipRepository::delete);
 
+        friendRequestRepository.deleteAllBetweenUserIds(blocker.getId(), blocked.getId());
+
         blockRepository.save(Block.builder().blocker(blocker).blocked(blocked).build());
     }
 
@@ -54,6 +58,8 @@ public class BlockService {
         Block block = blockRepository.findByBlockerAndBlocked(blocker, blocked)
                 .orElseThrow(() -> new BadRequestException("User is not blocked"));
         blockRepository.delete(block);
+
+        friendRequestRepository.deleteAllBetweenUserIds(blocker.getId(), blocked.getId());
     }
 
     @Transactional(readOnly = true)

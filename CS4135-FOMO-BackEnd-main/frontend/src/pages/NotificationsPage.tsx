@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { notificationsApi } from '../services/fomoApi'
 import { getErrorMessage } from '../services/apiClient'
 import type { AppNotification } from '../types/models'
@@ -7,6 +7,7 @@ import { formatDate } from '../utils/format'
 import { notificationLink } from '../utils/notificationLink'
 
 export function NotificationsPage() {
+  const navigate = useNavigate()
   const [items, setItems] = useState<AppNotification[]>([])
   const [error, setError] = useState<string | null>(null)
   const [likes, setLikes] = useState(true)
@@ -19,6 +20,29 @@ export function NotificationsPage() {
   async function refresh() {
     try {
       setItems(await notificationsApi.list())
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  async function onMarkRead(n: AppNotification) {
+    setError(null)
+    try {
+      await notificationsApi.markRead(n.id)
+      const to = notificationLink(n)
+      if (n.type === 'MESSAGE' && to) {
+        navigate(to)
+        return
+      }
+      if (n.type === 'FRIEND_REQUEST') {
+        navigate('/friends')
+        return
+      }
+      if ((n.type === 'TAG' || n.type === 'LIKE') && to) {
+        navigate(to)
+        return
+      }
+      await refresh()
     } catch (err) {
       setError(getErrorMessage(err))
     }
@@ -115,7 +139,7 @@ export function NotificationsPage() {
             </div>
             <div className="row gap">
               {!n.read && (
-                <button type="button" className="btn btn--ghost" onClick={() => notificationsApi.markRead(n.id).then(refresh)}>
+                <button type="button" className="btn btn--ghost" onClick={() => void onMarkRead(n)}>
                   Read
                 </button>
               )}

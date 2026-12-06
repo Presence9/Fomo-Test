@@ -25,6 +25,7 @@ public class ConversationService {
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
     private final BlockRepository blockRepository;
+    private final FriendshipRepository friendshipRepository;
     private final NotificationService notificationService;
 
     @Transactional
@@ -34,9 +35,7 @@ public class ConversationService {
         User target = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Target user not found"));
 
-        if (blockRepository.existsBlockBetween(user, target)) {
-            throw new ForbiddenException("Cannot message a blocked user");
-        }
+        ensureDirectMessagingAllowed(user, target);
 
         return conversationRepository.findDirectConversation(user, target)
                 .map(ConversationResponse::from)
@@ -53,6 +52,7 @@ public class ConversationService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         return conversationRepository.findByParticipant(user).stream()
+                .filter(this::isDirectMessagingStillAllowed)
                 .map(ConversationResponse::from)
                 .collect(Collectors.toList());
     }
@@ -64,6 +64,7 @@ public class ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
         checkParticipant(user, conversation);
+        ensureDirectMessagingAllowedForConversation(user, conversation);
         return messageRepository.findByConversationOrderByCreatedAtAsc(conversation).stream()
                 .map(MessageResponse::from)
                 .collect(Collectors.toList());
@@ -76,6 +77,7 @@ public class ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
         checkParticipant(sender, conversation);
+        ensureDirectMessagingAllowedForConversation(sender, conversation);
 
         Message message = Message.builder()
                 .conversation(conversation)
@@ -102,6 +104,7 @@ public class ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
         checkParticipant(user, conversation);
+        ensureDirectMessagingAllowedForConversation(user, conversation);
 
         List<Message> unread = messageRepository.findByConversationAndReadAtIsNull(conversation).stream()
                 .filter(m -> !m.getSender().getId().equals(user.getId()))
@@ -118,6 +121,7 @@ public class ConversationService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         Conversation conversation = conversationRepository.findDirectConversation(user, other)
                 .orElseThrow(() -> new ResourceNotFoundException("No conversation found"));
+        ensureDirectMessagingAllowed(user, other);
         return messageRepository.findByConversationOrderByCreatedAtAsc(conversation).stream()
                 .map(MessageResponse::from)
                 .collect(Collectors.toList());
@@ -129,5 +133,44 @@ public class ConversationService {
         if (!isParticipant) {
             throw new ForbiddenException("You are not part of this conversation");
         }
+    }
+
+    /**
+     * Direct messages require an accepted friendship and no block in either direction.
+     */
+    private void ensureDirectMessagingAllowed(User me, User other) {
+        if (blockRepository.existsBlockBetween(me, other)) {
+            throw new ForbiddenException(
+                    "Messaging is not available while there is a block between you and this user. "
+                            + "If you both blocked each other, unblock on both sides, then send and accept a friend request before messaging again.");
+        }
+        if (!friendshipRepository.existsByUsers(me, other)) {
+            throw new ForbiddenException(
+                    "You can only message users on your friends list. Send a friend request and wait until it is accepted before messaging.");
+        }
+    }
+
+    private void ensureDirectMessagingAllowedForConversation(User me, Conversation conversation) {
+        if (conversation.getParticipants().size() != 2) {
+            return;
+        }
+        User other = conversation.getParticipants().stream()
+                .filter(p -> !p.getId().equals(me.getId()))
+                .findFirst()
+                .orElseThrow(() -> new ForbiddenException("Invalid conversation"));
+        ensureDirectMessagingAllowed(me, other);
+    }
+
+    private boolean isDirectMessagingStillAllowed(Conversation conversation) {
+        if (conversation.getParticipants().size() != 2) {
+            return true;
+        }
+        List<User> parts = conversation.getParticipants().stream().toList();
+        User a = parts.get(0);
+        User b = parts.get(1);
+        if (blockRepository.existsBlockBetween(a, b)) {
+            return false;
+        }
+        return friendshipRepository.existsByUsers(a, b);
     }
 }

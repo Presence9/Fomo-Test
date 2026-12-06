@@ -2,7 +2,10 @@ import type { AppNotification } from '../types/models'
 
 /** Where "View reference" should navigate based on notification type + referenceKind. */
 export function notificationLink(n: AppNotification): string | null {
-  if (!n.referenceId) return null
+  if (!n.referenceId) {
+    if (n.type === 'FRIEND_REQUEST') return '/friends'
+    return null
+  }
 
   const kind = n.referenceKind
   if (kind === 'post') return `/posts/${n.referenceId}`
